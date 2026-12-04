@@ -123,7 +123,7 @@
 
         <nav id="sidebar" class="sidebar" aria-label="Table of contents">
             <div class="sidebar-scrollbox">
-                <ol class="chapter"><li class="chapter-item expanded "><a href="introduction.html">Introduction</a></li><li class="chapter-item expanded affix "><li class="part-title">User Guide</li><li class="chapter-item expanded "><a href="install.html">Install</a></li><li class="chapter-item expanded "><a href="getting-started.html">Getting Started</a></li><li class="chapter-item expanded "><a href="configuration.html">Configuration</a></li><li class="chapter-item expanded "><a href="cli.html">CLI</a></li><li class="chapter-item expanded "><a href="api.html">API</a></li><li><ol class="section"><li class="chapter-item expanded "><a href="row-filter-syntax.html">Row Filter Syntax</a></li><li class="chapter-item expanded "><a href="expression-dsl.html">Expression DSL</a></li><li class="chapter-item expanded "><a href="concurrent-writes.html">Concurrent Writes</a></li><li class="chapter-item expanded "><a href="metrics-reporting.html">Metrics Reporting</a></li></ol></li><li class="chapter-item expanded "><a href="feature-status.html">Feature Status</a></li><li class="chapter-item expanded affix "><li class="part-title">Developer Guide</li><li class="chapter-item expanded "><a href="contributing.html" class="active">Contributing</a></li><li class="chapter-item expanded "><a href="community.html">Community</a></li><li class="chapter-item expanded "><a href="glossary.html">Glossary</a></li><li class="chapter-item expanded affix "><li class="part-title">Releases</li><li class="chapter-item expanded "><a href="releases.html">Releases</a></li><li><ol class="section"><li class="chapter-item expanded "><a href="verify-release.html">Verify a release</a></li><li class="chapter-item expanded "><a href="how-to-release.html">How to release</a></li></ol></li><li class="chapter-item expanded "><li class="part-title">Ecosystem</li><li class="chapter-item expanded "><a href="ecosystem.html">Other Iceberg implementations</a></li></ol>
+                <ol class="chapter"><li class="chapter-item expanded "><a href="introduction.html">Introduction</a></li><li class="chapter-item expanded affix "><li class="part-title">User Guide</li><li class="chapter-item expanded "><a href="install.html">Install</a></li><li class="chapter-item expanded "><a href="getting-started.html">Getting Started</a></li><li class="chapter-item expanded "><a href="configuration.html">Configuration</a></li><li class="chapter-item expanded "><a href="cli.html">CLI</a></li><li class="chapter-item expanded "><a href="api.html">API</a></li><li><ol class="section"><li class="chapter-item expanded "><a href="variant.html">Variant Type</a></li><li class="chapter-item expanded "><a href="row-filter-syntax.html">Row Filter Syntax</a></li><li class="chapter-item expanded "><a href="expression-dsl.html">Expression DSL</a></li><li class="chapter-item expanded "><a href="concurrent-writes.html">Concurrent Writes</a></li><li class="chapter-item expanded "><a href="metrics-reporting.html">Metrics Reporting</a></li></ol></li><li class="chapter-item expanded "><a href="feature-status.html">Feature Status</a></li><li class="chapter-item expanded affix "><li class="part-title">Developer Guide</li><li class="chapter-item expanded "><a href="contributing.html" class="active">Contributing</a></li><li class="chapter-item expanded "><a href="community.html">Community</a></li><li class="chapter-item expanded "><a href="glossary.html">Glossary</a></li><li class="chapter-item expanded affix "><li class="part-title">Releases</li><li class="chapter-item expanded "><a href="releases.html">Releases</a></li><li><ol class="section"><li class="chapter-item expanded "><a href="verify-release.html">Verify a release</a></li><li class="chapter-item expanded "><a href="how-to-release.html">How to release</a></li></ol></li><li class="chapter-item expanded "><li class="part-title">Ecosystem</li><li class="chapter-item expanded "><a href="ecosystem.html">Other Iceberg implementations</a></li></ol>
             </div>
             <div id="sidebar-resize-handle" class="sidebar-resize-handle">
                 <div class="sidebar-resize-indicator"></div>
@@ -252,6 +252,7 @@
 <li>Keep PRs focused — one issue per PR.</li>
 <li>Run <code>make test</code> and <code>make lint</code> before pushing. CI runs all of these too, but catching issues locally saves a round-trip. <code>make lint-install</code> will install the linter if you don't have it yet.</li>
 <li>All commits must have a <code>Signed-off-by</code> line (<a href="https://developercertificate.org/">DCO</a>).</li>
+<li>CI checks the exported API against the base branch with <code>apidiff</code>. If your PR changes it incompatibly on purpose, mark the PR title as breaking with a <code>!</code>, for example <code>refactor(io)!: add context to IO.Open</code>. You can run the same check locally with <code>dev/check-api-compat.sh</code> after installing the <code>apidiff</code> version it names.</li>
 </ul>
 <h2 id="code-review"><a class="header" href="#code-review">Code Review</a></h2>
 <ul>
@@ -268,9 +269,22 @@ make test-race # runs all unit tests with race detector
 </code></pre>
 <h3 id="integration-tests"><a class="header" href="#integration-tests">Integration Tests</a></h3>
 <p>Integration tests require Docker and are gated behind a build tag:</p>
-<pre><code class="language-bash">docker compose -f internal/recipe/docker-compose.yml up -d rest minio mc --wait
-go test -tags integration ./...
+<pre><code class="language-bash">docker compose -f internal/recipe/docker-compose.yml up -d rest object-store create-bucket --wait
+export AWS_S3_ENDPOINT=http://localhost:9000 AWS_REGION=us-east-1
+go test -tags integration ./catalog/rest/... ./catalog/sql/... ./table/maintenance/... ./io/gocloud/s3/...
 </code></pre>
+<p>Without <code>AWS_S3_ENDPOINT</code>, the S3-backed tests send requests to real AWS S3 and fail (for example with a <code>301 PermanentRedirect</code>).</p>
+<p>This starts only the REST catalog and object store, so it runs only the packages they serve. To run the full suite CI runs (Hive, Azure, GCS and Spark), see <a href="https://github.com/apache/iceberg-go/blob/main/README.md#integration-tests">Integration tests</a> in the README.</p>
+<h4 id="external-rest-catalog-conformance"><a class="header" href="#external-rest-catalog-conformance">External REST Catalog Conformance</a></h4>
+<p><code>TestExternalRestCatalogConformance</code> runs the catalog conformance suite against any REST catalog server. It is skipped unless <code>REST_CATALOG_URI</code> is set. CI runs it against <a href="https://polaris.apache.org/">Apache Polaris</a>; to do the same locally (requires <code>jq</code>):</p>
+<pre><code class="language-bash">make integration-setup-polaris
+make integration-external-rest
+</code></pre>
+<p>To test another catalog, override the Polaris defaults with <code>REST_CATALOG_URI</code>, <code>REST_CATALOG_CREDENTIAL</code> (<code>client_id:client_secret</code>), <code>REST_CATALOG_SCOPE</code> and <code>REST_CATALOG_WAREHOUSE</code>. Set any of them to an empty value to leave it unset, for example:</p>
+<pre><code class="language-bash">REST_CATALOG_URI=http://localhost:8181 REST_CATALOG_CREDENTIAL= REST_CATALOG_SCOPE= REST_CATALOG_WAREHOUSE= \
+  make integration-external-rest
+</code></pre>
+<p>The nested namespace tests are off by default. Set <code>REST_CATALOG_NESTED_NAMESPACES=true</code> to run them against a catalog that lists only direct children and refuses to drop a namespace with children; CI sets it for Polaris.</p>
 
                     </main>
 
